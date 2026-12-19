@@ -16,7 +16,7 @@ import logging
 import re
 import textwrap
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -414,10 +414,7 @@ def make_funs(args: argparse.Namespace):
     mkdirp(args.o_dir)
 
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
-        future_strings = (
-            executor.submit(one_instruction_to_string, i_file)
-            for i_file in args.i_files
-        )
+        strings = executor.map(one_instruction_to_string, args.i_files)
 
         if args.o_dir.is_dir():
             o_file = args.o_dir / "instructions.asl"
@@ -427,8 +424,8 @@ def make_funs(args: argparse.Namespace):
         with open(o_file, "w", encoding="utf8") as f:
             f.write(MESSAGE_ON_TOP)
 
-            for future_string in as_completed(future_strings):
-                f.write(future_string.result())
+            for string in strings:
+                f.write(string)
 
 
 def process_one_instruction_to_a_file(i_file: Path, o_dir: Path):
@@ -1425,35 +1422,18 @@ def make_regs(args: argparse.Namespace):
     process_regs_options(args)
     variable_prefix = "" if args.no_register_variable_prefix else "_"
 
-    if args.jobs == 1:
-        results = [
-            process_one_reg_file(i_file, args.use_array_variables, variable_prefix)
-            for i_file in args.i_files
-        ]
+    # Registers are processed in the order of their files because the first
+    # register of a name hides the later ones.
+    results = [
+        process_one_reg_file(i_file, args.use_array_variables, variable_prefix)
+        for i_file in args.i_files
+    ]
 
-        with open(o_file, "w", encoding="utf8") as f:
-            f.write(MESSAGE_ON_TOP)
+    with open(o_file, "w", encoding="utf8") as f:
+        f.write(MESSAGE_ON_TOP)
 
-            for res in results:
-                f.write(res)
-
-    else:
-        with ThreadPoolExecutor(max_workers=args.jobs) as executor:
-            future_strings = (
-                executor.submit(
-                    process_one_reg_file,
-                    i_file,
-                    args.use_array_variables,
-                    variable_prefix,
-                )
-                for i_file in args.i_files
-            )
-
-            with open(o_file, "w", encoding="utf8") as f:
-                f.write(MESSAGE_ON_TOP)
-
-                for future_string in as_completed(future_strings):
-                    f.write(future_string.result())
+        for res in results:
+            f.write(res)
 
 
 def get_all_paths(paths: Iterable[Path]) -> list[Path]:
